@@ -3,7 +3,15 @@ import { Bike, CheckCircle2, Download } from 'lucide-react';
 import { scooter, eastern } from '../lib/scooter';
 import waiver from './scooter-waiver.txt?raw';
 
-type Rider = { name: string; starts: string; signed?: string; version: string };
+type Rider = {
+  manager?: boolean;
+  finalized?: boolean;
+  ends?: string;
+  name: string;
+  starts: string;
+  signed?: string;
+  version: string;
+};
 
 export default function ScooterWaiver() {
   const [link] = useState(() => window.location.hash.slice(1));
@@ -18,7 +26,7 @@ export default function ScooterWaiver() {
       window.location.pathname,
     );
     let active = true;
-    scooter({ action: 'view', link })
+    scooter({ action: link.startsWith('m.') ? 'roster' : 'view', link })
       .then((data) => {
         if (active) setRider(data);
       })
@@ -49,7 +57,7 @@ export default function ScooterWaiver() {
             {!rider ? (
               <p>
                 {!link
-                  ? 'Open the private link sent to the renter for your reservation. Each rider needs a separate link.'
+                  ? 'Open the private invitation sent to the reservation email. Renters list the riders first. Each rider then signs through a separate link.'
                   : !error
                     ? 'Checking your reservation…'
                     : ''}
@@ -61,7 +69,90 @@ export default function ScooterWaiver() {
                   every rider has signed and check-in has begun (
                   {eastern(rider.starts)}).
                 </p>
-                {rider.signed ? (
+                {rider.manager ? (
+                  rider.finalized ? (
+                    <p role="status" className="rounded-xl bg-teal-50 p-4">
+                      Your rider list is complete. Check your reservation inbox
+                      for a separate link for each rider. Share each link only
+                      with the named rider.
+                    </p>
+                  ) : (
+                    <form
+                      className="space-y-4"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        const form = new FormData(e.currentTarget);
+                        const names = String(form.get('names'))
+                          .split('\n')
+                          .map((n) => n.trim())
+                          .filter(Boolean);
+                        if (
+                          !names.length ||
+                          names.length > 30 ||
+                          new Set(names.map((n) => n.toLowerCase())).size !==
+                            names.length
+                        ) {
+                          setError('Enter 1–30 distinct rider names.');
+                          return;
+                        }
+                        setBusy(true);
+                        setError('');
+                        try {
+                          setRider(
+                            await scooter({
+                              action: 'register',
+                              link,
+                              names,
+                              complete: form.has('complete'),
+                            }),
+                          );
+                        } catch {
+                          setError(
+                            'Unable to save. Check the names or reopen the original invitation to check your reservation.',
+                          );
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      <h2 className="text-xl font-semibold">Who will ride?</h2>
+                      <p>
+                        Checkout is {eastern(rider.ends!)}. Keep this renter
+                        link private. Include yourself if you plan to ride.
+                      </p>
+                      <label className="block">
+                        Full names of all adult riders, one per line
+                        <textarea
+                          className="mt-2 block w-full rounded-lg border p-3"
+                          rows={4}
+                          name="names"
+                          required
+                        />
+                      </label>
+                      <p className="text-sm">
+                        Use 2–70 characters per name. Use letters, spaces,
+                        periods, hyphens or straight apostrophes. Each rider
+                        must be at least 18 and have a valid driver’s license.
+                      </p>
+                      <label className="flex gap-3">
+                        <input
+                          name="complete"
+                          className="h-5 w-5 shrink-0"
+                          type="checkbox"
+                          required
+                        />
+                        I confirm this is the complete list. I understand it
+                        will be locked when I submit.
+                      </label>
+                      <button
+                        className="w-full rounded-xl bg-teal-800 p-4 font-semibold text-white disabled:opacity-50"
+                        disabled={busy}
+                      >
+                        {busy ? 'Saving…' : 'Send waiver links to my email'}
+                      </button>
+                    </form>
+                  )
+                ) : rider.signed ? (
                   <div role="status" className="bg-teal-50 p-4 rounded-xl">
                     <CheckCircle2 className="text-teal-700 mb-2" />
                     Signed by {rider.name} on {eastern(rider.signed)}. A PDF

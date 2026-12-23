@@ -41,7 +41,15 @@ export function runtime() {
   });
   instance = service(
     db,
-    { key, site, property, office, original },
+    {
+      key,
+      site,
+      property,
+      office,
+      original,
+      start: env.SCOOTER_CHECK_IN,
+      end: env.SCOOTER_CHECK_OUT,
+    },
     async (message, id) => {
       const response = await fetch('https://api.resend.com/emails', {
         method: 'POST',

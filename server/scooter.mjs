@@ -61,9 +61,93 @@ export async function signedPDF(original, rider, at, age) {
 export function service(db, config, send) {
   const { key, site, office, original, property } = config;
   const document = original && hash(original);
+  // Only enqueue an invitation to the address on the trusted rental.
+  // Approval, roster creation and release are separate transactions.
+  async function discover() {
+    const start = config.start ?? '16:00';
+    const end = config.end ?? '11:00';
+    const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+    requireValid(document && clock.test(start) && clock.test(end));
+    return db.begin(async (sql) => {
+      const added = await sql`insert into scooter.stays
+        (booking,property,renter,arrival,departure,starts,ends,document)
+        select b.id,b.property_id,b.customer_email,b.check_in_date,b.check_out_date,
+          (b.check_in_date+${start}::time) at time zone 'America/New_York',
+          (b.check_out_date+${end}::time) at time zone 'America/New_York',${document}
+        from scooter.rentals b join scooter.confirmations c on c.booking=b.id
+        where b.property_id=${property} and status='confirmed' and payment_status='paid'
+          and customer_email ~ '^[^[:space:]<>,;@]+@[^[:space:]<>,;@]+[.][^[:space:]<>,;@]+$'
+          and (check_out_date+${end}::time) at time zone 'America/New_York'>clock_timestamp()
+          and exists(select from scooter.settings)
+          and not exists(select from scooter.stays where booking=b.id)
+        order by check_in_date limit 25 on conflict do nothing returning booking`;
+      for (const { booking } of added) {
+        await sql`insert into scooter.audit(booking,event,detail) values(${booking},'automatically verified',${document})`;
+        await sql`insert into scooter.mail(booking,kind) values(${booking},'roster')`;
+      }
+      return added.length;
+    });
+  }
+
+  async function register(sql, booking, names) {
+    requireValid(
+      Array.isArray(names) && names.length > 0 && names.length <= 30,
+    );
+    requireValid(
+      names.every(
+        (n) =>
+          typeof n === 'string' &&
+          n === n.trim() &&
+          /^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ .'-]{1,69}$/.test(n),
+      ) && new Set(names.map((n) => n.toLowerCase())).size === names.length,
+    );
+    for (const name of names) {
+      const [r] =
+        await sql`insert into scooter.riders(booking,name) values(${booking},${name}) returning id`;
+      await sql`insert into scooter.mail(booking,rider,kind) values(${booking},${r.id},'invite')`;
+    }
+
+    await sql`insert into scooter.audit(booking,event,detail) values(${booking},'roster finalized',${String(names.length)})`;
+  }
+
+  async function roster(input) {
+    requireValid(
+      typeof input.link === 'string' &&
+        input.link.length === 103 &&
+        input.link.startsWith('m.'),
+    );
+    const manager = input.link.slice(2, 38);
+    const expected = 'm.' + token(manager, key);
+    requireValid(
+      uuid.test(manager) &&
+        Buffer.byteLength(input.link) === expected.length &&
+        timingSafeEqual(Buffer.from(input.link), Buffer.from(expected)),
+    );
+    return db.begin(async (sql) => {
+      const [stay] =
+        await sql`select booking from scooter.stays where manager=${manager} for update`;
+      requireValid(stay);
+      const [live] =
+        await sql`select starts,ends from scooter.live where booking=${stay.booking}
+        and property=${property} and document=${document}`;
+      requireValid(live);
+      const existing =
+        await sql`select name from scooter.riders where booking=${stay.booking}`;
+      if (input.action === 'register') {
+        requireValid(!existing.length && input.complete === true);
+        await register(sql, stay.booking, input.names);
+      }
+      return {
+        ...live,
+        manager: true,
+        finalized: existing.length > 0 || input.action === 'register',
+      };
+    });
+  }
+
   async function admin(input, actor) {
     requireValid(uuid.test(actor));
-    const { action, booking, code, names, start, end, id } = input;
+    const { action, booking, code, start, end, id } = input;
     if (action === 'list') {
       return {
         bookings:
@@ -71,9 +155,18 @@ export function service(db, config, send) {
  from scooter.rentals b
  where b.property_id=${property} and b.status='confirmed' and payment_status='paid' and check_out_date >= (now() at time zone 'America/New_York')::date
  and not exists(select from scooter.stays where booking=b.id) order by b.check_in_date`,
+        events:
+          await db`select id,source,summary,start_date::text as arrival,end_date::text as departure
+          from scooter.events e where property_id=${property}
+          and end_date >= (now() at time zone 'America/New_York')::date
+          and not exists(select from scooter.stays s where s.property=e.property_id and s.source=e.source and s.external_id=e.external_id)
+          order by start_date`,
+        stays:
+          await db`select s.booking,s.starts,s.ends,s.renter,s.source,s.approved_by is null as automatic,
+          a.booking is not null as active from scooter.stays s left join scooter.live a using(booking) order by s.starts desc`,
         riders:
           await db`select r.id,r.name,r.signed,r.booking,s.renter,s.starts,s.ends,a.booking is not null as active
- from scooter.riders r join scooter.stays s using(booking) left join scooter.active a using(booking) order by s.starts desc`,
+ from scooter.riders r join scooter.stays s using(booking) left join scooter.live a using(booking) order by s.starts desc`,
         mail: await db`select booking,rider,kind,state,attempts,due,provider_id from scooter.mail order by due desc`,
         ready:
           !!document &&
@@ -106,38 +199,39 @@ export function service(db, config, send) {
           document &&
           clock.test(start) &&
           clock.test(end) &&
-          Array.isArray(names) &&
-          names.length > 0 &&
-          names.length <= 30,
+          input.verified === true &&
+          typeof input.email === 'string' &&
+          validEmail(input.email) &&
+          typeof input.arrival === 'string' &&
+          typeof input.departure === 'string',
       );
-      requireValid(
-        names.every(
-          (n) =>
-            typeof n === 'string' &&
-            n === n.trim() &&
-            /^[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ .'-]{1,69}$/.test(n),
-        ) && new Set(names.map((n) => n.toLowerCase())).size === names.length,
-      );
-      const [stay] =
-        await sql`insert into scooter.stays(booking,property,renter,arrival,departure,starts,ends,approved_by,document)
+      const [stay] = input.external
+        ? await sql`insert into scooter.stays(booking,property,renter,arrival,departure,starts,ends,approved_by,document,source,external_id)
+          select gen_random_uuid(),property_id,${input.email},start_date,end_date,
+          (start_date+${start}::time) at time zone 'America/New_York',
+          (end_date+${end}::time) at time zone 'America/New_York',${actor},${document},source,external_id
+          from scooter.events where id=${booking} and property_id=${property}
+          and start_date=${input.arrival} and end_date=${input.departure}
+          and exists(select from scooter.settings)
+          and (end_date+${end}::time) at time zone 'America/New_York'>clock_timestamp()
+          returning booking,renter`
+        : await sql`insert into scooter.stays(booking,property,renter,arrival,departure,starts,ends,approved_by,document)
  select id,property_id,customer_email,check_in_date,check_out_date,
  (check_in_date+${start}::time) at time zone 'America/New_York',
  (check_out_date+${end}::time) at time zone 'America/New_York',${actor},${document}
  from scooter.rentals where id=${booking} and property_id=${property} and status='confirmed' and payment_status='paid'
+ and customer_email=${input.email} and check_in_date=${input.arrival} and check_out_date=${input.departure}
  and exists(select from scooter.settings)
  and (check_out_date+${end}::time) at time zone 'America/New_York'>clock_timestamp()
- returning renter`;
+ returning booking,renter`;
       requireValid(stay && validEmail(stay.renter));
-      for (const name of names) {
-        const [r] =
-          await sql`insert into scooter.riders(booking,name) values(${booking},${name}) returning id`;
-        await sql`insert into scooter.mail(booking,rider,kind) values(${booking},${r.id},'invite')`;
-      }
-      await sql`insert into scooter.audit(booking,actor,event,detail) values(${booking},${actor},'approved',${document})`;
+      await sql`insert into scooter.mail(booking,kind) values(${stay.booking},'roster')`;
+      await sql`insert into scooter.audit(booking,actor,event,detail) values(${stay.booking},${actor},'approved',${document})`;
       return {};
     });
   }
   async function guest(input) {
+    if (['roster', 'register'].includes(input.action)) return roster(input);
     const { action, link, name, consent, version } = input;
     requireValid(document && typeof link === 'string' && link.length === 101);
     const id = link.split('.')[0];
@@ -147,9 +241,11 @@ export function service(db, config, send) {
         timingSafeEqual(Buffer.from(link), Buffer.from(token(id, key))),
     );
     return db.begin(async (sql) => {
+      // Serialize final signatures for different riders on the same stay.
+      await sql`select booking from scooter.stays where booking=(select booking from scooter.riders where id=${id}) for update`;
       const [r] =
-        await sql`select r.*,a.starts,clock_timestamp() as stamp from scooter.riders r join scooter.active a using(booking)
- where r.id=${id} and a.property=${property} and a.document=${document} for update of r,a`;
+        await sql`select r.*,a.starts,clock_timestamp() as stamp from scooter.riders r join scooter.live a using(booking)
+ where r.id=${id} and a.property=${property} and a.document=${document} for update of r`;
       requireValid(r);
       if (action === 'original') return original;
       if (action === 'view' || r.signed)
@@ -175,7 +271,7 @@ export function service(db, config, send) {
       await sql`insert into scooter.audit(booking,item,event,detail) values(${r.booking},${id},'signed',${digest})`;
       await sql`insert into scooter.mail(booking,rider,kind) values(${r.booking},${id},'office'),(${r.booking},${id},'renter')`;
       await sql`insert into scooter.mail(booking,kind,due)
- select booking,'access',starts from scooter.active where booking=${r.booking}
+ select booking,'access',starts from scooter.live where booking=${r.booking}
  and not exists(select from scooter.riders where booking=${r.booking} and signed is null)
  on conflict do nothing`;
       return { signed: at, booking: r.booking };
@@ -204,13 +300,25 @@ export function service(db, config, send) {
         await sql`select * from scooter.stays where booking=${job.booking} and property=${property} for share`;
       if (!stay) return finish('blocked');
       const message = { to: stay.renter };
-      if (job.kind === 'access' || job.kind === 'invite') {
+      if (['access', 'invite', 'roster'].includes(job.kind)) {
         // Hold a shared lock through provider handoff so cancellation cannot
         // commit between the final eligibility check and the send.
-        const [active] =
-          await sql`select * from scooter.active where booking=${job.booking} and document=${document} for share`;
+        const [active] = stay.source
+          ? await sql`select * from scooter.external_active where booking=${job.booking} and document=${document} for share`
+          : await sql`select * from scooter.active where booking=${job.booking} and document=${document} for share`;
         if (!active) return finish('blocked');
-        if (job.kind === 'access') {
+        if (job.kind === 'roster') {
+          message.subject = 'TKAC | Choose your scooter riders';
+          message.text =
+            'For your reservation starting ' +
+            new Date(stay.starts).toLocaleDateString('en-US', {
+              timeZone: 'America/New_York',
+            }) +
+            ', enter every adult rider. Keep this renter link private. Each rider will receive a separate waiver via your email.\n' +
+            site +
+            '/scooter-waiver#m.' +
+            token(stay.manager, key);
+        } else if (job.kind === 'access') {
           const [eligible] =
             await sql`select bool_and(signed is not null) as complete from scooter.riders where booking=${job.booking}`;
           const [lock] = await sql`select * from scooter.settings for share`;
@@ -219,7 +327,7 @@ export function service(db, config, send) {
             return finish('review');
           await sql`update scooter.mail set revision=${lock.revision} where id=${job.id}`;
           const [due] =
-            await sql`select booking from scooter.active where booking=${job.booking} and starts<=clock_timestamp()`;
+            await sql`select booking from scooter.live where booking=${job.booking} and starts<=clock_timestamp()`;
           if (!due) return finish('blocked');
           message.subject = 'TKAC | Scooter access';
           message.text =
@@ -291,5 +399,5 @@ export function service(db, config, send) {
       await sql`insert into scooter.audit(booking,event,item,detail) values(${mail.booking},${mail.kind + ' ' + state},${mail.id},${id})`;
     });
   }
-  return { admin, guest, deliver, receipt };
+  return { admin, guest, deliver, receipt, discover };
 }

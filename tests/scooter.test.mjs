@@ -47,9 +47,22 @@ async function enroll(names = ['Alex Doe'], future = false) {
   await pg.exec('reset role');
   await sql`insert into rental_bookings values(${booking},${property},'guest@example.com',current_date+${future ? 2 : -2}::int,current_date+4,'confirmed','paid')`;
   await pg.exec('set role scooter_worker');
-  await app.admin(
-    { action: 'approve', booking, names, start: '16:00', end: '10:00' },
-    actor,
+  assert.equal(await app.discover(), 1);
+  assert.equal(await app.discover(), 0);
+  await app.deliver(booking);
+  const invite = [...messages.values()].at(-1);
+  const link = invite.text.split('#')[1];
+  assert.equal(invite.to, 'guest@example.com');
+  assert.equal((await app.guest({ action: 'roster', link })).finalized, false);
+  await app.guest({ action: 'register', link, names, complete: true });
+  await assert.rejects(
+    app.guest({
+      action: 'register',
+      link,
+      names: ['Replacement'],
+      complete: true,
+    }),
+    Invalid,
   );
   const links = [];
   for (const name of names) {
@@ -72,9 +85,14 @@ const access = () =>
 test('private scooter workflow', async (t) => {
   await pg.exec(
     `create role anon;create role authenticated;
+ create table external_calendar_events(id uuid primary key,property_id uuid,source text,external_id text,start_date date,end_date date,summary text,status text,created_at timestamptz default now());
  create table properties(id uuid,name text);insert into properties values('${property}','Test');
  create table rental_bookings(id uuid primary key,property_id uuid,customer_email text,check_in_date date,check_out_date date,status text,payment_status text,customer_name text default 'Test');` +
-      readFileSync('supabase/migrations/20260401000000_scooter.sql', 'utf8'),
+      readFileSync('supabase/migrations/20260401000000_scooter.sql', 'utf8') +
+      readFileSync(
+        'supabase/migrations/20260402000000_scooter_self_service.sql',
+        'utf8',
+      ),
   );
   await pg.exec('set role scooter_worker');
   await app.admin({ action: 'code', code: '0123' }, actor);
@@ -209,25 +227,32 @@ test('private scooter workflow', async (t) => {
       assert.equal(access().length, 2);
     },
   );
-  await t.test('authenticate delivery callbacks before processing', async () => {
-    const secret = Buffer.from(randomUUID()).toString('base64');
-    process.env.SCOOTER_WEBHOOK_SECRET = secret;
-    const body = JSON.stringify({ data: { from: 'unrelated@example.com' } });
-    const date = new Date();
-    const headers = {
-      'svix-id': 'dummy',
-      'svix-timestamp': String(Math.floor(date.getTime() / 1000)),
-      'svix-signature': new Webhook(secret).sign('dummy', date, body),
-    };
-    const valid = await webhook(new Request('https://example.com', {
-      method: 'POST', body, headers,
-    }));
-    assert.equal(valid.status, 204);
-    const response = await webhook(
-      new Request('https://example.com', { method: 'POST', body: '{}' }),
-    );
-    assert.equal(response.status, 401);
-  });
+  await t.test(
+    'authenticate delivery callbacks before processing',
+    async () => {
+      const secret = Buffer.from(randomUUID()).toString('base64');
+      process.env.SCOOTER_WEBHOOK_SECRET = secret;
+      const body = JSON.stringify({ data: { from: 'unrelated@example.com' } });
+      const date = new Date();
+      const headers = {
+        'svix-id': 'dummy',
+        'svix-timestamp': String(Math.floor(date.getTime() / 1000)),
+        'svix-signature': new Webhook(secret).sign('dummy', date, body),
+      };
+      const valid = await webhook(
+        new Request('https://example.com', {
+          method: 'POST',
+          body,
+          headers,
+        }),
+      );
+      assert.equal(valid.status, 204);
+      const response = await webhook(
+        new Request('https://example.com', { method: 'POST', body: '{}' }),
+      );
+      assert.equal(response.status, 401);
+    },
+  );
   await t.test(
     'worker cannot write rentals, edit audit or delete signatures',
     async () => {
@@ -239,5 +264,131 @@ test('private scooter workflow', async (t) => {
         await assert.rejects(pg.exec(statement), /permission denied/);
     },
   );
+  await t.test(
+    'only trusted payment confirmations trigger automatic enrollment',
+    async () => {
+      await pg.exec(`reset role; create role service_role;
+     grant select,insert,update on rental_bookings to authenticated,service_role;
+     set role authenticated`);
+      const id = randomUUID();
+      await sql`insert into rental_bookings values(${id},${property},'client@example.com',current_date-1,current_date+2,'confirmed','paid')`;
+      await pg.exec('set role scooter_worker');
+      assert.equal(await app.discover(), 0);
+      const [snapshot] =
+        await sql`select check_in_date::text as arrival,check_out_date::text as departure from scooter.rentals where id=${id}`;
+      const input = {
+        action: 'approve',
+        booking: id,
+        start: '16:00',
+        end: '11:00',
+        ...snapshot,
+        email: 'client@example.com',
+      };
+      await assert.rejects(app.admin(input, actor), Invalid);
+      await assert.rejects(
+        app.admin(
+          { ...input, verified: true, email: 'wrong@example.com' },
+          actor,
+        ),
+        Invalid,
+      );
+      await app.admin({ ...input, verified: true }, actor);
+      assert.ok(await app.deliver(id));
+      assert.equal([...messages.values()].at(-1).to, input.email);
+      await pg.exec('set role service_role');
+      const trusted = randomUUID();
+      await sql`insert into rental_bookings values(${trusted},${property},'trusted@example.com',current_date-1,current_date+2,'pending','pending')`;
+      await pg.exec('set role scooter_worker');
+      assert.equal(await app.discover(), 0);
+      await pg.exec('set role service_role');
+      await sql`update rental_bookings set status='confirmed',payment_status='paid' where id=${trusted}`;
+      await pg.exec('set role scooter_worker');
+      assert.equal(await app.discover(), 1);
+      await app.deliver(trusted);
+      const link = [...messages.values()].at(-1).text.split('#')[1];
+      const request = {
+        action: 'register',
+        complete: true,
+        link,
+        names: ['Real Rider'],
+      };
+      for (const patch of [
+        { link: link.slice(0, -2) + 'ZZ' },
+        { names: [] },
+        { names: ['Duplicate', 'duplicate'] },
+        { complete: false },
+      ]) {
+        await assert.rejects(app.guest({ ...request, ...patch }), Invalid);
+      }
+      await pg.exec('set role authenticated');
+      await sql`update rental_bookings set customer_email='other@example.com' where id=${trusted}`;
+      await sql`update rental_bookings set customer_email='trusted@example.com' where id=${trusted}`;
+      await pg.exec('set role scooter_worker');
+      await assert.rejects(app.guest(request), Invalid);
+    },
+  );
+  for (const reason of ['refreshed', 'removed', 'cancelled', 'stale']) {
+    await t.test('third-party reservation ' + reason, async () => {
+      const removed = reason !== 'refreshed';
+      const event = randomUUID();
+      await pg.exec('reset role');
+      await sql`insert into external_calendar_events values(${event},${property},'vrbo',${event},current_date-1,current_date+3,'Test','blocked',now(),'unspecified')`;
+      await pg.exec('set role scooter_worker');
+      assert.equal(await app.discover(), 0);
+      const { arrival, departure } = (
+        await app.admin({ action: 'list' }, actor)
+      ).events.find((e) => e.id === event);
+      const approve = {
+        action: 'approve',
+        external: true,
+        booking: event,
+        email: 'external@example.com',
+        start: '16:00',
+        end: '11:00',
+        arrival,
+        departure,
+      };
+      await assert.rejects(app.admin(approve, actor), Invalid);
+      await app.admin({ ...approve, verified: true }, actor);
+      const [{ booking }] =
+        await sql`select booking from scooter.stays where external_id=${event}`;
+      await app.deliver(booking);
+      const link = [...messages.values()].at(-1).text.split('#')[1];
+      await app.guest({
+        action: 'register',
+        link,
+        complete: true,
+        names: ['Guest Rider'],
+      });
+      await app.deliver(booking);
+      const rider = [...messages.values()].at(-1).text.split('#')[1];
+      await assert.rejects(
+        app.guest({ action: 'roster', link: rider }),
+        Invalid,
+      );
+      await app.guest({
+        action: 'sign',
+        link: rider,
+        name: 'Guest Rider',
+        age: 28,
+        consent: true,
+        version: hash(original),
+      });
+      await pg.exec('reset role');
+      if (reason === 'cancelled')
+        await sql`update external_calendar_events set provider_status='cancelled' where id=${event}`;
+      else if (reason === 'stale')
+        await sql`update external_calendar_events set created_at=now()-interval '27 hours' where id=${event}`;
+      else if (removed)
+        await sql`delete from external_calendar_events where id=${event}`;
+      else
+        await sql`update external_calendar_events set id=gen_random_uuid() where id=${event}`;
+      await pg.exec('set role scooter_worker');
+      const before = access().length;
+      await app.deliver(booking);
+      assert.equal(access().length, before + (removed ? 0 : 1));
+      if (!removed) assert.equal(access().at(-1).to, approve.email);
+    });
+  }
   await pg.close();
 });

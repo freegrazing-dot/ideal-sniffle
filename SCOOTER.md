@@ -1,10 +1,10 @@
 # Scooter waiver rollout
 
-This feature uses the root Vite site, Supabase PostgreSQL and Auth, Netlify Functions and Resend. It does not change booking writes, checkout, Stripe, or iCal. The supplied PDF names Karen’s Seafoam Oasis. Configure that property's UUID only.
+This feature uses the root Vite site, Supabase PostgreSQL and Auth, Netlify Functions and Resend. A database trigger records trusted rental confirmations. Calendar importers keep the provider status alongside the existing availability status. Checkout and Stripe logic are unchanged. The supplied PDF names Karen’s Seafoam Oasis. Configure that property's UUID only.
 
 ## Before enabling
 
-1. Test in a separate staging site, Supabase project and Resend sandbox with dummy recipients. Apply `supabase/migrations/20260401000000_scooter.sql` once as the database owner after the existing tables. Do not expose the scooter schema in the Data API. Create a dedicated database login with a generated password, INHERIT and membership in `scooter_worker` only. No elevated roles, schema ownership or RLS bypass. Verify default PUBLIC privileges in the target database. Use the Supabase TLS pooler URL for this login. Keep backups encrypted and agree on PDF/audit retention and mailbox access with TKAC.
+1. Test in a separate staging site, Supabase project and Resend sandbox with dummy recipients. After the existing tables, apply `supabase/migrations/20260401000000_scooter.sql` followed by `supabase/migrations/20260402000000_scooter_self_service.sql` as the database owner. If the first migration has already run, apply only the second. **Apply the database changes before deploying either importer.** Deploy both `sync-airbnb-calendar` and `sync-all-calendars` to staging and refresh the calendar feeds. This populates the new provider_status field. Existing scooter approvals and signed documents remain intact. Do not expose the scooter schema in the Data API. Create a dedicated database login with a generated password, INHERIT and membership in `scooter_worker` only. No elevated roles, schema ownership or RLS bypass. Verify default PUBLIC privileges in the target database. Use the Supabase TLS pooler URL for this login. Keep backups encrypted and agree on PDF/audit retention and mailbox access with TKAC.
 2. Use the root as Netlify base, `npm run build` with `dist` published and the default `netlify/functions` directory. Retain the SPA fallback and the included PDF paths in netlify.toml. Use a supported Node runtime (22+ for Functions). Keep existing Vite variables. Set these **Functions-only** variables in Netlify, with separate values per environment. Never use the VITE prefix for these credentials or place the combination in the build, URLs or logs.
 
 | Variable | Value |
@@ -12,6 +12,7 @@ This feature uses the root Vite site, Supabase PostgreSQL and Auth, Netlify Func
 | SCOOTER_DATABASE_URL | Restricted login connection string with verified TLS |
 | SCOOTER_SUPABASE_URL, SCOOTER_SUPABASE_KEY | Same project URL and publishable key as the site for Auth user verification |
 | SCOOTER_PROPERTY_ID | Approved property's UUID |
+| SCOOTER_CHECK_IN, SCOOTER_CHECK_OUT | Optional local HH:MM values. Defaults are 16:00 and 11:00 from the welcome guide. Confirm these before enabling. Changes affect new enrollments only. |
 | SCOOTER_SITE | Canonical HTTPS origin with no trailing slash, including www if applicable |
 | SCOOTER_LINK_KEY | Stable random secret, at least 32 random bytes encoded as hex. Changing it invalidates outstanding links |
 | RESEND_API_KEY | Sending key for a verified domain |
@@ -20,8 +21,23 @@ This feature uses the root Vite site, Supabase PostgreSQL and Auth, Netlify Func
 | SCOOTER_WEBHOOK_SECRET | Signing secret for the Resend endpoint below |
 
 3. Disable email click tracking for bearer links. Subscribe Resend to email.delivered, email.delivery_delayed, email.failed, email.bounced and email.suppressed at the site origin plus `/.netlify/functions/scooter-receipt`. Verify the callback's from field matches SCOOTER_FROM. Use a dedicated sender. Keep request bodies, authorization headers, PDF bytes and message contents out of monitoring. Confirm Netlify shows scooter-mail running every minute. Scheduled invocations require a published site, so use an isolated staging deployment or manually invoke the function in local Netlify development. Never give untrusted PR builds production credentials.
-4. As a Supabase admin (app_metadata.role = admin), open /admin → Scooters, set both physical locks and enter the matching 3–12 digit combination. The server never returns the saved value. Confirm each booking against TKAC's records, especially the renter email. Only confirmed, paid rental_bookings for this property qualify. Calendar-only imports lack verified renter details and cannot be enrolled. Enter scheduled local times for both booking dates and the complete list of adult riders. Verify spelling before approval. Names currently support Latin-1 letters, spaces, apostrophes, dots and hyphens. Each name must be distinct. One enrollment per booking. Revocation stops future signing and access and is permanent in this UI.
-5. Each rider gets a distinct private link via the verified renter's mailbox. The renter passes each link to its intended rider. Possession of that link plus typed name, adult age and explicit assent records an electronic signature. This does not independently verify a driver's license. Only the renter receives the combination. Signed copies go separately to TKAC and the renter. Review this consent and forwarding workflow with TKAC before launch.
+4. As a Supabase admin (app_metadata.role = admin), open /admin → Scooters, set both physical locks and enter the matching 3–12 digit combination. The server never returns the saved value.
+
+## Automatic direct rentals
+
+The scheduled scooter-mail function runs every minute. It enrolls up to 25 new verified reservations per run, prioritizing earlier arrivals. No staff action is required for eligible stays. The property, reservation dates, recorded renter email, payment and booking status must match. Checkout must still be in the future. The lock must be configured.
+
+The site's RLS policies permit some authenticated clients to write paid and confirmed flags. The trigger therefore records a private confirmation only when a trusted database role (`service_role`, `postgres`, or `supabase_admin`) inserts a confirmed, paid rental or transitions it to that state. A client changing the renter, dates, property or status invalidates the proof. A mere metadata correction cannot create proof. Older rows have no role history and require independent verification. Never bulk trust historical flags.
+
+**Staging prerequisite:** Run a test purchase through the actual reservation system. Verify it creates or updates `public.rental_bookings` under a trusted role after payment, and that cancellations and refunds update that table. Confirm the booking appears in `scooter.confirmations`, then in `scooter.stays` with a null approved_by. The checked-in cart webhook records order and tax information but does not itself confirm a rental. If no production integration writes the trusted reservation, configure that integration before rollout. A Stripe receipt or an order ID alone cannot authorize access.
+
+The private roster link goes only to the email on file. The renter keeps that link private, includes themselves if riding, and submits all adult riders together. The list locks on submission and cannot be shortened by reopening the link. Enter 1–30 distinct names of 2–70 characters using Latin-1 letters, spaces, apostrophes, periods or hyphens. Each rider gets a separate signing link through the renter. Only share each link with the intended rider. The rider enters their name and age and explicitly consents. This does not independently verify a driver's license. Only the renter receives the combination. Signed copies go separately to TKAC and the renter.
+
+## Manual verification fallback
+
+Use **Admin → Scooters → Manual verification fallback** only for exceptions. Verify payment, identity, email, property, dates and local times against the original reservation. For a direct rental select the confirmed, paid record. For a third-party booking select the matching refreshed calendar event and supply the independently verified renter address. Staff must attest to verification. A calendar block alone never authorizes access. Both paths invite the renter to list riders and enforce the same signatures, timing, and delivery checks. Approval does not send a code.
+
+Third-party checks require an unchanged provider UID, source, property and dates with a confirmed or unspecified provider status and an import less than 26 hours old. This accommodates the existing daily refresh. Monitor sync failures. Explicit cancellations, stale or removed events block access. The feed cannot reveal changes before the next sync. Immediately revoke access in the admin section on learning of a cancellation or refund. If there is no matching event, sync first. Never approve an unrelated calendar block. Revocation is permanent in this UI. Review blocked jobs after an interrupted feed refresh.
 
 ## Delivery and recovery
 
@@ -31,6 +47,6 @@ Refresh Scooters to check each job. Queued or retry jobs run with backoff. Accep
 
 ## Validation
 
-Run `npm ci`, `npm run test:scooter`, `npm run build` and `npm run typecheck`. The tests use in-memory PostgreSQL and fake mail. In staging verify login restrictions, PDF download, links on a phone, both attachment recipients, the delivery webhook, and the scheduler before production. Test a cancellation before release and an expired link. Confirm existing payment and calendar flows in staging without charging a real card.
+Run `npm ci`, `npm run test:scooter`, `npm run build` and `npm run typecheck`. The tests use in-memory PostgreSQL and fake mail. In staging test one trusted confirmation without admin intervention, a client-written paid row, a verified third-party stay, a removed event, and a canceled provider event. Verify login restrictions, PDF download, links on a phone, both attachment recipients, the delivery webhook, and the scheduler before production. Test a cancellation before release and an expired link. Confirm existing payment and calendar flows in staging without charging a real card.
 
 The uploaded original lives in server/TKAC_Scooter_Waiver.pdf. Its SHA-256 is pinned in server/runtime.mjs. The mobile text is the verbatim output of `pdftotext -raw server/TKAC_Scooter_Waiver.pdf -` up to the blank Guest Name form fields. Never substitute a revised document without approval and version handling for pending invites.

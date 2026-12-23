@@ -33,7 +33,9 @@ export default async function handler(request) {
     requireValid(body.length < 5000);
     const input = JSON.parse(body);
     const app = runtime();
-    if (['view', 'original', 'sign'].includes(input.action)) {
+    if (
+      ['view', 'original', 'sign', 'roster', 'register'].includes(input.action)
+    ) {
       const result = await app.guest(input);
       if (result.booking) {
         try {
