@@ -1,3 +1,4 @@
+import ScooterWaiver from './pages/ScooterWaiver';
 console.log("TKAC FORCE BUILD 2");
 
 import Success from './pages/Success';
@@ -410,7 +411,7 @@ function HomePage({ openCart }: { openCart: () => void }) {
 
 function AppContent() {
   const location = window.location.pathname;
-  const showNavigation = location !== '/login';
+  const showNavigation = location !== '/login' && location !== '/scooter-waiver';
   const [isCartModalOpen, setIsCartModalOpen] = useState(false);
 
   const {
@@ -433,6 +434,7 @@ function AppContent() {
           path="/"
           element={<HomePage openCart={() => setIsCartModalOpen(true)} />}
         />
+        <Route path="/scooter-waiver" element={<ScooterWaiver />} />
         <Route path="/login" element={<Login />} />
         <Route path="/admin" element={<AdminPanel />} />
         <Route path="/success" element={<Success />} />

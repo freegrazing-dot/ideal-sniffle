@@ -1,0 +1,8 @@
+[functions."scooter"]
+  included_files = ["server/TKAC_Scooter_Waiver.pdf"]
+
+[functions."scooter-mail"]
+  included_files = ["server/TKAC_Scooter_Waiver.pdf"]
+
+[functions."scooter-receipt"]
+  included_files = ["server/TKAC_Scooter_Waiver.pdf"]
