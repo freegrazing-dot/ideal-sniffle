@@ -17,9 +17,9 @@ The second command runs the smaller in-process PGlite suite without Docker. The 
 ### Local acceptance criteria
 
 - Restore the initial dummy rental into a clean database. Apply each migration transactionally. Preserve the historical paid rental without granting it automatic access. Deny anonymous and authenticated reads of the combination and PDFs.
-- Accept trusted confirmations for the right property. Reject client-written payment flags, changed identities, invalid links, incomplete lists and invalid signatures. Verify the renter cannot shorten a submitted list.
+- Accept trusted confirmations for the right property. Reject client-written reservation confirmations, changed identities, invalid links, incomplete lists and invalid signatures. Verify the renter cannot shorten a submitted list.
 - Save one dated PDF per rider. Verify stored digest, admin retrieval, signature audit entries and both attachment recipients. Use only dummy recipients. Confirm early signatures wait, the last late signature makes access immediately eligible, and concurrent signatures plus two workers at the actual database time boundary produce one provider call.
-- Reject revoked, canceled, expired, pending, deleted or refunded stays. Check third-party refresh, removal, cancellation and stale feeds. Simulate a lost response, retry with a stable key, and cancel during backoff. No new call is allowed after cancellation.
+- Reject revoked, canceled, expired, pending or deleted stays. Confirm unpaid reservations qualify and payment changes alone cannot release the code before check-in. Check third-party refresh, removal, cancellation and stale feeds. Simulate a lost response, retry with a stable key, and cancel during backoff. No new call is allowed after cancellation.
 - Dump the migrated database and restore to another empty database in the same isolated cluster. Compare PDF bytes and digests by aggregate checksum, audit and job counts and rental counts. Exercise the access revocation and trigger removal below on the restored copy only. Cluster roles already exist in this rehearsal.
 
 ## Future production change window
@@ -87,6 +87,6 @@ COMMIT;
 | Local Supabase stack or sanitized full-schema clone | Replay the full site migration history, validate actual RLS and role inheritance, and exercise Auth, PostgREST, Edge Functions and booking writes end to end. These checks can be done without a new hosted project. |
 | Isolated hosted Supabase equivalent when available | Check managed role and trigger permissions, TLS pooler behavior, exact Auth admin claims, hosted network rules, scheduled feed refresh and restore permissions. Do not repurpose either occupied project. |
 | Separate nonproduction Netlify site | Test actual minute scheduling, cold starts, function timeouts, bundled PDF access, secret scopes and HTTPS links. Local tests exercise the service and clock, not Netlify's scheduler. |
-| Stripe test mode, Resend test recipients and controlled calendar feeds | Exercise signed callbacks, redirects and retries through isolated endpoints. Confirm a paid checkout actually writes a trusted confirmed rental, refunds and cancellations propagate, attachments render and delivery receipts arrive. Check both importers against real iCal formats. Local tunnels or sandbox endpoints can cover parts of this without hosted Supabase. |
+| Resend test recipients and controlled calendar feeds | Exercise signed callbacks, redirects and retries through isolated endpoints. Confirm a trusted reservation without payment qualifies, cancellations propagate, attachments render and delivery receipts arrive. Check both importers against real iCal formats. Local tunnels or sandbox endpoints can cover parts of this without hosted Supabase. |
 
-Do not enable automatic delivery until the trusted payment write has been observed end to end. The checked-in cart webhook alone does not establish that write.
+Do not enable automatic delivery until the trusted reservation confirmation and cancellation paths have been observed end to end. Scooter access has no payment dependency.

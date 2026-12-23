@@ -1,4 +1,4 @@
--- Public booking policies allow client writes to status/payment_status.
+-- Public booking policies allow client writes to reservation status.
 -- Track only trusted confirmations, without changing checkout or its RLS.
 create table scooter.confirmations (
  booking uuid primary key references public.rental_bookings(id) on delete cascade,
@@ -8,15 +8,15 @@ create function scooter.track_confirmation() returns trigger
 language plpgsql security definer set search_path = pg_catalog as $$
 begin
  if tg_op='UPDATE' then
-   if row(old.id,old.property_id,old.customer_email,old.check_in_date,old.check_out_date,old.status,old.payment_status)
+   if row(old.id,old.property_id,old.customer_email,old.check_in_date,old.check_out_date,old.status)
       is not distinct from
-      row(new.id,new.property_id,new.customer_email,new.check_in_date,new.check_out_date,new.status,new.payment_status)
+      row(new.id,new.property_id,new.customer_email,new.check_in_date,new.check_out_date,new.status)
    then return new; end if;
    delete from scooter.confirmations where booking=old.id;
-   -- A metadata correction alone is not a payment confirmation.
-   if old.status='confirmed' and old.payment_status='paid' then return new; end if;
+   -- A metadata correction alone is not a reservation confirmation.
+   if old.status='confirmed' then return new; end if;
  end if;
- if new.status='confirmed' and new.payment_status='paid'
+ if new.status='confirmed'
     and coalesce(nullif(current_setting('role'), 'none'),session_user::text)
         in ('service_role','postgres','supabase_admin')
  then
@@ -46,7 +46,7 @@ create or replace view scooter.active as
  select s.* from scooter.stays s join public.rental_bookings b
  on b.id=s.booking and b.property_id=s.property and b.customer_email=s.renter
  and b.check_in_date=s.arrival and b.check_out_date=s.departure
- where s.source is null and not s.revoked and b.status='confirmed' and b.payment_status='paid'
+ where s.source is null and not s.revoked and b.status='confirmed'
  and (s.approved_by is not null or exists(select from scooter.confirmations c where c.booking=s.booking))
  and clock_timestamp()<s.ends;
 

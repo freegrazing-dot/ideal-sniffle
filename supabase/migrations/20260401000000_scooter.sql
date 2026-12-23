@@ -55,18 +55,18 @@ create table scooter.audit (
  detail text
 );
 
--- Recheck the approved reservation snapshot, including identity and payment.
+-- Recheck the approved reservation snapshot, including identity and status.
 create view scooter.active as
  select s.* from scooter.stays s join public.rental_bookings b
  on b.id=s.booking and b.property_id=s.property and b.customer_email=s.renter
  and b.check_in_date=s.arrival and b.check_out_date=s.departure
- where not s.revoked and b.status='confirmed' and b.payment_status='paid'
+ where not s.revoked and b.status='confirmed'
  and clock_timestamp()<s.ends;
 
 -- Owner-backed read views avoid granting the worker direct booking access.
 create view scooter.rentals as
  select b.id,b.customer_name,b.customer_email,b.property_id,b.check_in_date,
- b.check_out_date,b.status,b.payment_status,p.name as property_name
+ b.check_out_date,b.status,p.name as property_name
  from public.rental_bookings b join public.properties p on p.id=b.property_id;
 create unique index scooter_provider on scooter.mail(provider_id);
 create role scooter_worker nologin;

@@ -65,9 +65,9 @@ export default function ScooterWaiver() {
             ) : (
               <>
                 <p>
-                  TKAC will email the renter one code for both scooters once
-                  every rider has signed and check-in has begun (
-                  {eastern(rider.starts)}).
+                  Scooter use is free. TKAC will email the renter one code for
+                  both scooters once every rider has signed and check-in has
+                  begun ({eastern(rider.starts)}).
                 </p>
                 {rider.manager ? (
                   rider.finalized ? (

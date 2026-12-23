@@ -120,7 +120,7 @@ export default function ScooterAdmin() {
             const values = new FormData(form);
             if (
               !confirm(
-                'Confirm you independently verified payment, reservation, dates and renter email? The renter will receive a private link to list riders.',
+                'Confirm you independently verified the reservation, dates and renter email? The renter will receive a private link to list riders.',
               )
             )
               return;
@@ -179,7 +179,7 @@ export default function ScooterAdmin() {
             <label>
               Verified rental
               <select className={field} required name="booking">
-                <option value="">Select a paid booking</option>
+                <option value="">Select a confirmed booking</option>
                 {data.bookings.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.property} · {b.customer_name} · {b.customer_email} ·{' '}
@@ -199,7 +199,7 @@ export default function ScooterAdmin() {
           </label>
           <label className="block mb-3">
             <input type="checkbox" required name="verified" /> I verified the
-            paid, active reservation, property, dates, times and renter email
+            confirmed, active reservation, property, dates, times and renter email
             against the original booking. A calendar block alone is
             insufficient.
           </label>

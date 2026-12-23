@@ -50,7 +50,7 @@ const makeApp = (client) =>
 async function enroll(names = ['Alex Doe'], future = false) {
   const booking = randomUUID();
   await pg.exec('reset role');
-  await sql`insert into rental_bookings values(${booking},${property},'guest@example.com',current_date+${future ? 2 : -2}::int,current_date+4,'confirmed','paid')`;
+  await sql`insert into rental_bookings values(${booking},${property},'guest@example.com',current_date+${future ? 2 : -2}::int,current_date+4,'confirmed','pending')`;
   await pg.exec('set role scooter_worker');
   assert.equal(await app.discover(), 1);
   assert.equal(await app.discover(), 0);
@@ -140,7 +140,7 @@ test('private scooter workflow', async (t) => {
     },
   );
   await t.test(
-    'early signatures, New York schedule, one release and two copies per rider',
+    'unpaid confirmed stay, early signatures, New York schedule, one release and two copies per rider',
     async () => {
       const {
         booking,
@@ -227,7 +227,6 @@ test('private scooter workflow', async (t) => {
     'cancelled',
     'pending',
     'expired',
-    'refunded',
     'deleted',
     'revoked',
   ]) {
@@ -244,8 +243,6 @@ test('private scooter workflow', async (t) => {
         await sql`delete from rental_bookings where id=${booking}`;
       else if (reason === 'revoked')
         await app.admin({ action: 'revoke', booking }, actor);
-      else if (reason === 'refunded')
-        await sql`update rental_bookings set payment_status='refunded' where id=${booking}`;
       else
         await sql`update rental_bookings set status=${reason} where id=${booking}`;
       await pg.exec('set role scooter_worker');
@@ -308,13 +305,13 @@ test('private scooter workflow', async (t) => {
     },
   );
   await t.test(
-    'only trusted payment confirmations trigger automatic enrollment',
+    'only trusted reservation confirmations trigger automatic enrollment',
     async () => {
       await pg.exec(`reset role; create role service_role;
      grant select,insert,update on rental_bookings to authenticated,service_role;
      set role authenticated`);
       const id = randomUUID();
-      await sql`insert into rental_bookings values(${id},${property},'client@example.com',current_date-1,current_date+2,'confirmed','paid')`;
+      await sql`insert into rental_bookings values(${id},${property},'client@example.com',current_date-1,current_date+2,'confirmed','pending')`;
       await pg.exec('set role scooter_worker');
       assert.equal(await app.discover(), 0);
       const [snapshot] =
@@ -344,7 +341,7 @@ test('private scooter workflow', async (t) => {
       await pg.exec('set role scooter_worker');
       assert.equal(await app.discover(), 0);
       await pg.exec('set role service_role');
-      await sql`update rental_bookings set status='confirmed',payment_status='paid' where id=${trusted}`;
+      await sql`update rental_bookings set status='confirmed' where id=${trusted}`;
       await pg.exec('set role scooter_worker');
       assert.equal(await app.discover(), 1);
       await app.deliver(trusted);
@@ -433,6 +430,51 @@ test('private scooter workflow', async (t) => {
       if (!removed) assert.equal(access().at(-1).to, approve.email);
     });
   }
+  await t.test(
+    'payment changes alone neither revoke access nor bypass check-in',
+    async () => {
+      const {
+        booking,
+        links: [rider],
+      } = await enroll(['Free Rider'], true);
+      const before = accessAttempts;
+      await pg.exec('reset role');
+      await sql`update rental_bookings set payment_status='paid' where id=${booking}`;
+      await pg.exec('set role scooter_worker');
+      await app.guest(rider);
+      await pg.exec('reset role');
+      await sql`update rental_bookings set payment_status='refunded' where id=${booking}`;
+      await pg.exec('set role scooter_worker');
+      while (await app.deliver(booking)) {}
+      assert.equal(accessAttempts, before);
+      const [live] =
+        await sql`select starts>clock_timestamp() as early from scooter.live where booking=${booking}`;
+      assert.equal(live.early, true);
+      await pg.exec('reset role');
+      await sql`update scooter.stays set starts=now()-interval '1 second' where booking=${booking}`;
+      await sql`update scooter.mail set due=now() where booking=${booking} and kind='access'`;
+      await pg.exec('set role scooter_worker');
+      assert.ok(await app.deliver(booking));
+      assert.equal(accessAttempts, before + 1);
+    },
+  );
+  await t.test(
+    'an incorrectly early access job cannot send the code',
+    async () => {
+      const {
+        booking,
+        links: [rider],
+      } = await enroll(['Early Rider'], true);
+      await app.guest(rider);
+      const before = accessAttempts;
+      await sql`update scooter.mail set due=now() where booking=${booking} and kind='access'`;
+      await app.deliver(booking);
+      const [job] =
+        await sql`select state from scooter.mail where booking=${booking} and kind='access'`;
+      assert.equal(job.state, 'blocked');
+      assert.equal(accessAttempts, before);
+    },
+  );
   if (native) {
     await t.test(
       'real check-in boundary, concurrent signatures and competing workers',

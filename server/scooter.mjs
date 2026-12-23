@@ -75,7 +75,7 @@ export function service(db, config, send) {
           (b.check_in_date+${start}::time) at time zone 'America/New_York',
           (b.check_out_date+${end}::time) at time zone 'America/New_York',${document}
         from scooter.rentals b join scooter.confirmations c on c.booking=b.id
-        where b.property_id=${property} and status='confirmed' and payment_status='paid'
+        where b.property_id=${property} and status='confirmed'
           and customer_email ~ '^[^[:space:]<>,;@]+@[^[:space:]<>,;@]+[.][^[:space:]<>,;@]+$'
           and (check_out_date+${end}::time) at time zone 'America/New_York'>clock_timestamp()
           and exists(select from scooter.settings)
@@ -153,7 +153,7 @@ export function service(db, config, send) {
         bookings:
           await db`select b.id,b.customer_name,b.customer_email,b.check_in_date::text as arrival,b.check_out_date::text as departure,b.property_name as property
  from scooter.rentals b
- where b.property_id=${property} and b.status='confirmed' and payment_status='paid' and check_out_date >= (now() at time zone 'America/New_York')::date
+ where b.property_id=${property} and b.status='confirmed' and check_out_date >= (now() at time zone 'America/New_York')::date
  and not exists(select from scooter.stays where booking=b.id) order by b.check_in_date`,
         events:
           await db`select id,source,summary,start_date::text as arrival,end_date::text as departure
@@ -219,7 +219,7 @@ export function service(db, config, send) {
  select id,property_id,customer_email,check_in_date,check_out_date,
  (check_in_date+${start}::time) at time zone 'America/New_York',
  (check_out_date+${end}::time) at time zone 'America/New_York',${actor},${document}
- from scooter.rentals where id=${booking} and property_id=${property} and status='confirmed' and payment_status='paid'
+ from scooter.rentals where id=${booking} and property_id=${property} and status='confirmed'
  and customer_email=${input.email} and check_in_date=${input.arrival} and check_out_date=${input.departure}
  and exists(select from scooter.settings)
  and (check_out_date+${end}::time) at time zone 'America/New_York'>clock_timestamp()
