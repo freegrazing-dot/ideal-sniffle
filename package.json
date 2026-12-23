@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
-    "test:scooter": "node --test tests/scooter.test.mjs"
+    "test:scooter": "node --test tests/scooter.test.mjs",
+    "test:scooter:postgres": "SCOOTER_LOCAL_POSTGRES=1 node --test tests/scooter.test.mjs"
   },
   "dependencies": {
     "@stripe/react-stripe-js": "^2.4.0",

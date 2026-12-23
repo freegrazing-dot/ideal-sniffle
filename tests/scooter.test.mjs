@@ -1,3 +1,4 @@
+import { localPostgres } from './local-postgres.mjs';
 import { Webhook } from 'standardwebhooks';
 import webhook from '../netlify/functions/scooter-receipt.mjs';
 import { test } from 'node:test';
@@ -19,29 +20,33 @@ function adapter(client) {
   sql.begin = (fn) => client.transaction((tx) => fn(adapter(tx)));
   return sql;
 }
-const pg = new PGlite();
-const sql = adapter(pg);
+let pg, sql;
 const property = randomUUID(),
   actor = randomUUID();
 const original = readFileSync('server/TKAC_Scooter_Waiver.pdf');
 const messages = new Map();
 let failure = false;
-const app = service(
-  sql,
-  {
-    property,
-    key: randomUUID(),
-    site: 'https://example.com',
-    office: 'office@example.com',
-    original,
-  },
-  async (m, id) => {
-    if (messages.has(id)) assert.deepEqual(messages.get(id), m);
-    messages.set(id, m);
-    if (failure) throw Error('lost response');
-    return id;
-  },
-);
+let accessAttempts = 0;
+const linkKey = randomUUID();
+let app;
+const makeApp = (client) =>
+  service(
+    client,
+    {
+      property,
+      key: linkKey,
+      site: 'https://example.com',
+      office: 'office@example.com',
+      original,
+    },
+    async (m, id) => {
+      if (m.subject.includes('access')) accessAttempts++;
+      if (messages.has(id)) assert.deepEqual(messages.get(id), m);
+      messages.set(id, m);
+      if (failure) throw Error('lost response');
+      return id;
+    },
+  );
 async function enroll(names = ['Alex Doe'], future = false) {
   const booking = randomUUID();
   await pg.exec('reset role');
@@ -83,19 +88,57 @@ async function enroll(names = ['Alex Doe'], future = false) {
 const access = () =>
   [...messages.values()].filter((m) => m.subject.includes('access'));
 test('private scooter workflow', async (t) => {
+  t.mock.method(globalThis, 'fetch', () => {
+    throw Error('Network calls disabled in local scooter tests');
+  });
+  const native = process.env.SCOOTER_LOCAL_POSTGRES === '1';
+  pg = native ? await localPostgres(t) : new PGlite();
+  if (!native) t.after(() => pg.close());
+  sql = native ? pg.sql : adapter(pg);
+  app = makeApp(sql);
   await pg.exec(
     `create role anon;create role authenticated;
  create table external_calendar_events(id uuid primary key,property_id uuid,source text,external_id text,start_date date,end_date date,summary text,status text,created_at timestamptz default now());
  create table properties(id uuid,name text);insert into properties values('${property}','Test');
- create table rental_bookings(id uuid primary key,property_id uuid,customer_email text,check_in_date date,check_out_date date,status text,payment_status text,customer_name text default 'Test');` +
-      readFileSync('supabase/migrations/20260401000000_scooter.sql', 'utf8') +
-      readFileSync(
-        'supabase/migrations/20260402000000_scooter_self_service.sql',
-        'utf8',
-      ),
+ create table rental_bookings(id uuid primary key,property_id uuid,customer_email text,check_in_date date,check_out_date date,status text,payment_status text,customer_name text default 'Test');
+ insert into rental_bookings values(gen_random_uuid(),'${property}','historical@example.com',current_date-1,current_date+2,'confirmed','paid');`,
   );
+  if (native)
+    await t.test('pre-migration backup restores to a clean database', () =>
+      pg.backupBefore(),
+    );
+  for (const file of [
+    '20260401000000_scooter.sql',
+    '20260402000000_scooter_self_service.sql',
+  ]) {
+    await t.test('apply ' + file, async () => {
+      const migration = readFileSync('supabase/migrations/' + file, 'utf8');
+      await pg.exec('begin;' + migration + ' commit;');
+    });
+  }
   await pg.exec('set role scooter_worker');
   await app.admin({ action: 'code', code: '0123' }, actor);
+  await t.test(
+    'migration preserves historical rentals without trusting them',
+    async () => {
+      assert.equal(await app.discover(), 0);
+      const list = await app.admin({ action: 'list' }, actor);
+      assert.equal(list.bookings[0].customer_email, 'historical@example.com');
+      assert.equal(list.mail.length, 0);
+      for (const role of ['anon', 'authenticated']) {
+        await pg.exec('set role ' + role);
+        await assert.rejects(
+          pg.exec('select code from scooter.settings'),
+          /permission denied/,
+        );
+        await assert.rejects(
+          pg.exec('select pdf from scooter.riders'),
+          /permission denied/,
+        );
+      }
+      await pg.exec('set role scooter_worker');
+    },
+  );
   await t.test(
     'early signatures, New York schedule, one release and two copies per rider',
     async () => {
@@ -390,5 +433,93 @@ test('private scooter workflow', async (t) => {
       if (!removed) assert.equal(access().at(-1).to, approve.email);
     });
   }
-  await pg.close();
+  if (native) {
+    await t.test(
+      'real check-in boundary, concurrent signatures and competing workers',
+      async () => {
+        const other = pg.connect();
+        await other`set role scooter_worker`;
+        const second = makeApp(other);
+        const {
+          booking,
+          links: [a, b],
+        } = await enroll(['Local Rider', 'Test Rider'], true);
+        await pg.exec('reset role');
+        await sql`update scooter.stays set starts=clock_timestamp()+interval '2 seconds' where booking=${booking}`;
+        await pg.exec('set role scooter_worker');
+        const before = access().length;
+        const sentBefore = accessAttempts;
+        await Promise.all([app.guest(a), second.guest(b)]);
+        const jobs =
+          await sql`select due>clock_timestamp() as early from scooter.mail where booking=${booking} and kind='access'`;
+        assert.equal(jobs.length, 1);
+        assert.equal(jobs[0].early, true);
+        const records =
+          await sql`select id,pdf,digest,signed from scooter.riders where booking=${booking}`;
+        assert.equal(records.length, 2);
+        for (const row of records) {
+          assert.ok(row.signed);
+          assert.equal(hash(row.pdf), row.digest);
+          assert.deepEqual(
+            await app.admin({ action: 'pdf', id: row.id }, actor),
+            row.pdf,
+          );
+        }
+        await app.deliver(booking);
+        assert.equal(accessAttempts, sentBefore);
+        await sql`select pg_sleep(greatest(0,extract(epoch from starts-clock_timestamp()))) from scooter.stays where booking=${booking}`;
+        await Promise.all([app.deliver(booking), second.deliver(booking)]);
+        assert.equal(access().length, before + 1);
+        assert.equal(accessAttempts, sentBefore + 1);
+        await pg.exec('reset role');
+        const trail =
+          await sql`select event,item,detail from scooter.audit where booking=${booking}`;
+        for (const row of records)
+          assert.ok(
+            trail.some(
+              (e) =>
+                e.event === 'signed' &&
+                e.item === row.id &&
+                e.detail === row.digest,
+            ),
+          );
+        assert.equal(
+          trail.filter((e) => e.event === 'access accepted').length,
+          1,
+        );
+        await pg.exec('set role scooter_worker');
+      },
+    );
+    await t.test(
+      'cancellation during backoff prevents a second provider call',
+      async () => {
+        const {
+          booking,
+          links: [rider],
+        } = await enroll();
+        await app.guest(rider);
+        const before = accessAttempts;
+        failure = true;
+        try {
+          await app.deliver(booking);
+        } finally {
+          failure = false;
+        }
+        assert.equal(accessAttempts, before + 1);
+        await pg.exec('reset role');
+        await sql`update rental_bookings set status='cancelled' where id=${booking}`;
+        await sql`update scooter.mail set due=now() where booking=${booking} and kind='access'`;
+        await pg.exec('set role scooter_worker');
+        await app.deliver(booking);
+        assert.equal(accessAttempts, before + 1);
+        const [job] =
+          await sql`select state from scooter.mail where booking=${booking} and kind='access'`;
+        assert.equal(job.state, 'blocked');
+      },
+    );
+  }
+  if (native)
+    await t.test('restore signed records and rehearse rollback', () =>
+      pg.rehearse(),
+    );
 });
