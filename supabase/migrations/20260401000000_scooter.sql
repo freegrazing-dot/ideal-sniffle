@@ -66,7 +66,9 @@ create view scooter.active as
 -- Owner-backed read views avoid granting the worker direct booking access.
 create view scooter.rentals as
  select b.id,b.customer_name,b.customer_email,b.property_id,b.check_in_date,
- b.check_out_date,b.status,p.name as property_name
+ b.check_out_date,b.status,
+ -- Hosted properties use title while the original schema uses name.
+ coalesce(to_jsonb(p)->>'title',to_jsonb(p)->>'name') as property_name
  from public.rental_bookings b join public.properties p on p.id=b.property_id;
 create unique index scooter_provider on scooter.mail(provider_id);
 create role scooter_worker nologin;

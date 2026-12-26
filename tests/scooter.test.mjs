@@ -99,7 +99,7 @@ test('private scooter workflow', async (t) => {
   await pg.exec(
     `create role anon;create role authenticated;
  create table external_calendar_events(id uuid primary key,property_id uuid,source text,external_id text,start_date date,end_date date,summary text,status text,created_at timestamptz default now());
- create table properties(id uuid,name text);insert into properties values('${property}','Test');
+ create table properties(id uuid,${native ? 'title' : 'name'} text);insert into properties values('${property}','Test');
  create table rental_bookings(id uuid primary key,property_id uuid,customer_email text,check_in_date date,check_out_date date,status text,payment_status text,customer_name text default 'Test');
  insert into rental_bookings values(gen_random_uuid(),'${property}','historical@example.com',current_date-1,current_date+2,'confirmed','paid');`,
   );
@@ -123,6 +123,7 @@ test('private scooter workflow', async (t) => {
     async () => {
       assert.equal(await app.discover(), 0);
       const list = await app.admin({ action: 'list' }, actor);
+      assert.equal(list.bookings[0].property, 'Test');
       assert.equal(list.bookings[0].customer_email, 'historical@example.com');
       assert.equal(list.mail.length, 0);
       for (const role of ['anon', 'authenticated']) {
