@@ -75,7 +75,6 @@ export function Navigation({ onCartClick }: NavigationProps) {
           </div>
         </div>
       </div>
-      <Link to="/scooter-waiver" className="block border-t py-3 text-center font-semibold text-teal-800 hover:underline">Scooter Waiver</Link>
     </nav>
     </>
   )

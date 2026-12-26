@@ -6,8 +6,8 @@ import Login from './pages/Login';
 import WelcomeGuide from './pages/WelcomeGuide';
 import UploadBoatingCard from './pages/UploadBoatingCard';
 import { useState, useEffect, Component, ReactNode } from 'react';
-import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
-import { Home, Anchor } from 'lucide-react';
+import { BrowserRouter as Router, Link, Routes, Route, useLocation } from 'react-router-dom';
+import { Home, Anchor, FileSignature } from 'lucide-react';
 
 import { ActivityCard } from './components/ActivityCard';
 import PropertyCard from './components/PropertyCard';
@@ -316,44 +316,54 @@ function HomePage({ openCart }: { openCart: () => void }) {
         </div>
       </div>
 
-      {(securityDepositProducts.length > 0 || merchandiseItems.length > 0) && (
-        <div className="bg-gradient-to-br from-yellow-50 to-amber-50 py-16">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="text-center mb-12">
-              <h3 className="text-3xl font-bold text-gray-900 mb-4">
-                Additional Options
-              </h3>
-              <p className="text-lg text-gray-700 max-w-2xl mx-auto">
-                Security deposits and merchandise for your perfect trip
-              </p>
-            </div>
+      <div className="bg-gradient-to-br from-yellow-50 to-amber-50 py-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="text-center mb-12">
+            <h3 className="text-3xl font-bold text-gray-900 mb-4">
+              Additional Options
+            </h3>
+            <p className="text-lg text-gray-700 max-w-2xl mx-auto">
+              Get ready for your stay
+            </p>
+          </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-              {securityDepositProducts.map((product) => {
-                const property = properties.find(
-                  (p) => p.id === product.property_id
-                );
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+            {securityDepositProducts.map((product) => {
+              const property = properties.find(
+                (p) => p.id === product.property_id
+              );
 
-                return (
-                  <SecurityDepositCard
-                    key={product.id}
-                    product={product}
-                    propertyName={property?.name || 'Property'}
-                    onAddToCart={handleAddSecurityDeposit}
-                  />
-                );
-              })}
-
-              {merchandiseItems.length > 0 && (
-                <MerchandiseShopCard
-                  onViewMerchandise={() => setIsMerchandiseModalOpen(true)}
-                  itemCount={merchandiseItems.length}
+              return (
+                <SecurityDepositCard
+                  key={product.id}
+                  product={product}
+                  propertyName={property?.name || 'Property'}
+                  onAddToCart={handleAddSecurityDeposit}
                 />
-              )}
-            </div>
+              );
+            })}
+
+            {merchandiseItems.length > 0 && (
+              <MerchandiseShopCard
+                onViewMerchandise={() => setIsMerchandiseModalOpen(true)}
+                itemCount={merchandiseItems.length}
+              />
+            )}
+
+            <Link
+              to="/scooter-waiver"
+              className="group flex flex-col items-start rounded-xl border-2 border-teal-400 bg-white p-6 shadow-lg transition-shadow hover:shadow-xl focus-visible:ring-4 focus-visible:ring-teal-700"
+            >
+              <FileSignature aria-hidden="true" className="mb-4 h-14 w-14 rounded-lg bg-teal-100 p-3 text-teal-800" />
+              <h4 className="mb-2 text-2xl font-bold text-gray-900">Scooter Waiver</h4>
+              <p className="mb-6 text-gray-700">Each rider can sign for free, wherever you booked.</p>
+              <span className="mt-auto rounded-lg bg-teal-700 px-5 py-3 font-semibold text-white group-hover:bg-teal-800">
+                Read and sign
+              </span>
+            </Link>
           </div>
         </div>
-      )}
+      </div>
 
       <Footer />
 

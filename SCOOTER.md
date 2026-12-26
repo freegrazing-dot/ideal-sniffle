@@ -2,7 +2,7 @@
 
 Production site: **tcacvacations.netlify.app** (Mark Shrode team), serving **www.tkacvacations.com**. Run commands at the repository root. The similarly named **tkacvacations.netlify.app** builds a separate app under `project/`. Its preview and environment settings do not verify production. Confirm the live Supabase project reference before configuring any credentials. Keep previews isolated from production data and mail.
 
-The website navigation links to `/scooter-waiver`. Guests can read the waiver and download the blank PDF without signing in or providing any booking information. Each adult rider enters their name, email and age, types their signature and consents. Use **Open a new waiver** for another rider on the same device.
+The homepage’s Additional Options section links to `/scooter-waiver`. Guests can read the waiver and download the blank PDF without signing in or providing any booking information. Each adult rider enters their name, email and age, types their signature and consents. Use **Open a new waiver** for another rider on the same device.
 
 TKAC receives the signed PDF. Riders confirm their own email address within 48 hours to receive their copy. The signature is recorded at submission, even if the email remains unconfirmed. No third party gets a copy just because someone entered their email. Email confirmation verifies mailbox control only. Staff review signatures, confirm each rider and share the lock code separately at check-in. The website never collects, stores or sends the combination. No booking lookup, payment integration or calendar sync is involved.
 
