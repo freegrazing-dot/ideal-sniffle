@@ -6,7 +6,7 @@ import Login from './pages/Login';
 import WelcomeGuide from './pages/WelcomeGuide';
 import UploadBoatingCard from './pages/UploadBoatingCard';
 import { useState, useEffect, Component, ReactNode } from 'react';
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { Home, Anchor } from 'lucide-react';
 
 import { ActivityCard } from './components/ActivityCard';
@@ -410,7 +410,7 @@ function HomePage({ openCart }: { openCart: () => void }) {
 }
 
 function AppContent() {
-  const location = window.location.pathname;
+  const location = useLocation().pathname;
   const showNavigation = location !== '/login' && location !== '/scooter-waiver';
   const [isCartModalOpen, setIsCartModalOpen] = useState(false);
 

@@ -121,11 +121,8 @@ export async function localPostgres(t) {
     backupBefore() {
       restore('baseline');
       assert.equal(
-        query(
-          'baseline',
-          "select to_regnamespace('scooter') is null, count(*) from rental_bookings where customer_email='historical@example.com'",
-        ),
-        't|1',
+        query('baseline', "select to_regnamespace('scooter') is null"),
+        't',
       );
     },
     rehearse() {
@@ -141,7 +138,6 @@ export async function localPostgres(t) {
         'recovered',
         `begin;
         revoke usage on schema scooter from scooter_worker;
-        drop trigger scooter_confirmation on public.rental_bookings;
         commit;`,
       );
       assert.equal(query('recovered', summary), expected);
@@ -152,10 +148,6 @@ export async function localPostgres(t) {
         exists(select from pg_trigger where tgname='scooter_confirmation')`,
         ),
         'f|f',
-      );
-      assert.equal(
-        query('recovered', 'select count(*) from rental_bookings'),
-        query('dummy', 'select count(*) from rental_bookings'),
       );
     },
   };

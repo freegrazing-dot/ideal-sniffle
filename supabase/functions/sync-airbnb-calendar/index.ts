@@ -177,7 +177,6 @@ Deno.serve(async (req: Request) => {
             summary: event.summary || `${calendarUrl.source} Reservation`,
             description: event.description || "",
             status: "blocked",
-            provider_status: event.status?.trim() || "unspecified",
           }));
 
           if (eventsToInsert.length > 0) {

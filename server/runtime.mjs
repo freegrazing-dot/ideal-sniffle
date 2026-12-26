@@ -14,7 +14,6 @@ export function runtime() {
   const {
     SCOOTER_DATABASE_URL: url,
     SCOOTER_LINK_KEY: key,
-    SCOOTER_PROPERTY_ID: property,
     SCOOTER_SITE: site,
     SCOOTER_OFFICE: office,
     SCOOTER_FROM: from,
@@ -22,7 +21,6 @@ export function runtime() {
   } = env;
   if (
     !url ||
-    !property ||
     !office ||
     !from ||
     !api ||
@@ -44,11 +42,8 @@ export function runtime() {
     {
       key,
       site,
-      property,
       office,
       original,
-      start: env.SCOOTER_CHECK_IN,
-      end: env.SCOOTER_CHECK_OUT,
     },
     async (message, id) => {
       const response = await fetch('https://api.resend.com/emails', {

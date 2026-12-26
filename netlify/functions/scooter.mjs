@@ -19,7 +19,7 @@ async function adminId(request) {
   requireValid(user.app_metadata?.role === 'admin');
   return user.id;
 }
-export default async function handler(request) {
+export default async function handler(request, context) {
   const headers = {
     'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
@@ -33,22 +33,9 @@ export default async function handler(request) {
     requireValid(body.length < 5000);
     const input = JSON.parse(body);
     const app = runtime();
-    if (
-      ['view', 'original', 'sign', 'roster', 'register'].includes(input.action)
-    ) {
-      const result = await app.guest(input);
-      if (result.booking) {
-        try {
-          await app.deliver(result.booking);
-        } catch {
-          /* durable queue handles outage */
-        }
-        return Response.json({ signed: result.signed }, { headers });
-      }
-      if (!Buffer.isBuffer(result)) return Response.json(result, { headers });
-      return new Response(result, {
-        headers: { ...headers, 'Content-Type': 'application/pdf' },
-      });
+    if (['sign', 'confirm'].includes(input.action)) {
+      const result = await app.guest(input, context?.ip);
+      return Response.json(result, { headers });
     }
     const result = await app.admin(input, await adminId(request));
     if (Buffer.isBuffer(result))
