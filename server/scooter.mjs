@@ -85,7 +85,7 @@ export function service(db, { key, site, office, original }, send) {
     requireValid(row.attempts <= max);
   }
 
-  async function guest(input, ip) {
+  async function guest(input, ip, mark = () => {}) {
     if (input.action === 'confirm') {
       const link = input.link;
       requireValid(
@@ -109,13 +109,14 @@ export function service(db, { key, site, office, original }, send) {
         return { confirmed: true };
       });
     }
+    mark('client-ip');
+    requireValid(typeof ip === 'string' && ip.length > 0);
+    mark('validation');
     const { name, email, signature, age, id } = input;
     requireValid(
       input.action === 'sign' &&
         input.consent === true &&
         input.version === document &&
-        typeof ip === 'string' &&
-        ip.length > 0 &&
         typeof id === 'string' &&
         uuid.test(id) &&
         typeof name === 'string' &&
@@ -129,14 +130,18 @@ export function service(db, { key, site, office, original }, send) {
         email.length <= 254 &&
         validEmail(email),
     );
+    mark('connect');
     return db.begin(async (sql) => {
+      mark('limits');
       await sql`delete from scooter.limits where expires<=now()`;
       await limit(sql, 'ip:' + ip, 30);
       await limit(sql, 'email:' + email.toLowerCase(), 8);
       const [{ stamp }] = await sql`select clock_timestamp() as stamp`;
       const signed = new Date(stamp);
+      mark('pdf');
       const pdf = await signedPDF(original, { name, id }, signed, age);
       const digest = hash(pdf);
+      mark('save');
       const [row] =
         await sql`insert into scooter.riders(id,name,email,signed,document,pdf,digest)
         values(${id},${name},${email},${signed},${document},${pdf},${digest})
@@ -147,7 +152,9 @@ export function service(db, { key, site, office, original }, send) {
         requireValid(existing);
         return existing;
       }
+      mark('audit');
       await sql`insert into scooter.audit(rider,event,detail) values(${id},'signed',${digest})`;
+      mark('queue');
       await sql`insert into scooter.mail(rider,kind) values(${id},'office'),(${id},'confirm')`;
       return row;
     });
