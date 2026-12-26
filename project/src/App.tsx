@@ -1,4 +1,3 @@
-import ScooterWaiver from './pages/ScooterWaiver';
 console.log("TKAC FORCE BUILD 2");
 
 import Success from './pages/Success';
@@ -6,7 +5,7 @@ import Login from './pages/Login';
 import WelcomeGuide from './pages/WelcomeGuide';
 import UploadBoatingCard from './pages/UploadBoatingCard';
 import { useState, useEffect, Component, ReactNode } from 'react';
-import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { Home, Anchor } from 'lucide-react';
 
 import { ActivityCard } from './components/ActivityCard';
@@ -410,8 +409,8 @@ function HomePage({ openCart }: { openCart: () => void }) {
 }
 
 function AppContent() {
-  const location = useLocation().pathname;
-  const showNavigation = location !== '/login' && location !== '/scooter-waiver';
+  const location = window.location.pathname;
+  const showNavigation = location !== '/login';
   const [isCartModalOpen, setIsCartModalOpen] = useState(false);
 
   const {
@@ -434,7 +433,6 @@ function AppContent() {
           path="/"
           element={<HomePage openCart={() => setIsCartModalOpen(true)} />}
         />
-        <Route path="/scooter-waiver" element={<ScooterWaiver />} />
         <Route path="/login" element={<Login />} />
         <Route path="/admin" element={<AdminPanel />} />
         <Route path="/success" element={<Success />} />

@@ -1,3 +1,4 @@
+import ScooterAdmin from './ScooterAdmin';
 import AdminMerchView from './AdminMerchView';
 import ActivitiesAdmin from './ActivitiesAdmin';
 import { useState } from 'react';
@@ -10,6 +11,7 @@ import SiteSettings from './SiteSettings';
 import { TaxReport } from './TaxReport';
 
 type Tab =
+  | 'scooters'
   | 'properties'
   | 'bookings'
   | 'calendar'
@@ -59,6 +61,7 @@ export default function AdminPanel() {
          <TabButton id="properties" label="Properties" />
   <TabButton id="activities" label="Activities" />
   <TabButton id="bookings" label="Bookings" />
+  <TabButton id="scooters" label="Scooters" />
   <TabButton id="calendar" label="Calendar" />
   <TabButton id="promo" label="Promo Codes" />
   <TabButton id="banners" label="Banners" />
@@ -70,6 +73,7 @@ export default function AdminPanel() {
       <div>
         {activeTab === 'properties' && <PropertiesAdmin />}
         {activeTab === 'bookings' && <RentalBookingsAdmin />}
+        {activeTab === 'scooters' && <ScooterAdmin />}
         {activeTab === 'calendar' && <AdminCalendarView />}
         {activeTab === 'promo' && <PromoCodesAdmin />}
         {activeTab === 'banners' && <PromoBannerAdmin />}

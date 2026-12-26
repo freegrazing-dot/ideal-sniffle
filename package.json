@@ -12,7 +12,9 @@
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.app.json"
+    "typecheck": "tsc --noEmit -p tsconfig.app.json",
+    "test:scooter": "node --test tests/scooter.test.mjs",
+    "test:scooter:postgres": "SCOOTER_LOCAL_POSTGRES=1 node --test tests/scooter.test.mjs"
   },
   "dependencies": {
     "@stripe/react-stripe-js": "^2.4.0",
@@ -21,15 +23,19 @@
     "@vitejs/plugin-react": "^4.2.1",
     "autoprefixer": "^10.4.18",
     "lucide-react": "^0.344.0",
+    "pdf-lib": "^1.17.1",
     "postcss": "^8.4.35",
+    "postgres": "^4.3.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.22.0",
+    "standardwebhooks": "^1.4.2",
     "tailwindcss": "^3.4.1",
     "typescript": "^5.3.3",
     "vite": "^5.1.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@eslint/js": "^9.9.1",
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",

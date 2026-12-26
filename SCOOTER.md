@@ -1,17 +1,19 @@
 # Public scooter waiver
 
+Production site: **tcacvacations.netlify.app** (Mark Shrode team), serving **www.tkacvacations.com**. Run commands at the repository root. The similarly named **tkacvacations.netlify.app** builds a separate app under `project/`. Its preview and environment settings do not verify production. Confirm the live Supabase project reference before configuring any credentials. Keep previews isolated from production data and mail.
+
 The website navigation links to `/scooter-waiver`. Guests can read the waiver and download the blank PDF without signing in or providing any booking information. Each adult rider enters their name, email and age, types their signature and consents. Use **Open a new waiver** for another rider on the same device.
 
 TKAC receives the signed PDF. Riders confirm their own email address within 48 hours to receive their copy. The signature is recorded at submission, even if the email remains unconfirmed. No third party gets a copy just because someone entered their email. Email confirmation verifies mailbox control only. Staff review signatures, confirm each rider and share the lock code separately at check-in. The website never collects, stores or sends the combination. No booking lookup, payment integration or calendar sync is involved.
 
 ## Isolated testing
 
-From `project/`, run `npm run test:scooter:postgres` for disposable PostgreSQL 17 with dummy reservations, backup restoration and rollback checks. Use `npm run test:scooter` for the smaller embedded suite. Neither command needs a hosted project. See [local testing, production backup, migration and rollback](SCOOTER-OPERATIONS.md) for prerequisites, coverage and remaining hosted checks.
+Run `npm run test:scooter:postgres` for disposable PostgreSQL 17 with dummy reservations, backup restoration and rollback checks. Use `npm run test:scooter` for the smaller embedded suite. Neither command needs a hosted project. See [local testing, production backup, migration and rollback](SCOOTER-OPERATIONS.md) for prerequisites, coverage and remaining hosted checks.
 
 ## Before enabling
 
 1. Start locally. Reserve platform-specific checks for isolated nonproduction infrastructure when available. Keep both occupied Supabase projects untouched during testing. For a fresh installation apply only `supabase/migrations/20260401000000_scooter.sql` from the current branch as the database owner. The earlier booking-based migrations were unreleased drafts. If an earlier draft was already installed, stop and plan a data-preserving upgrade before proceeding. No calendar or booking changes are needed. Do not expose the scooter schema in the Data API. Create a dedicated database login with a generated password, INHERIT and membership in `scooter_worker` only. No elevated roles, schema ownership or RLS bypass. Verify default PUBLIC privileges in the target database. Use the Supabase TLS pooler URL for this login. Keep backups encrypted and agree on PDF/audit retention and mailbox access with TKAC.
-2. Use `project` as Netlify base, `npm run build` with `dist` published and the default `netlify/functions` directory. Retain the SPA fallback and the included PDF paths in netlify.toml. Use a supported Node runtime (22+ for Functions). Keep existing Vite variables. Set these **Functions-only** variables in Netlify, with separate values per environment. Never use the VITE prefix for these credentials or log personal data, links or credentials.
+2. Use the root as Netlify base, `npm run build` with `dist` published and the default `netlify/functions` directory. Retain the SPA fallback and the included PDF paths in netlify.toml. Use a supported Node runtime (22+ for Functions). Keep existing Vite variables. Set these **Functions-only** variables in Netlify, with separate values per environment. Never use the VITE prefix for these credentials or log personal data, links or credentials.
 
 | Variable | Value |
 | --- | --- |
@@ -35,4 +37,4 @@ Refresh the admin page to check mail status. Queued or retry jobs run with backo
 
 ## Approved document
 
-The uploaded original lives in project/server/TKAC_Scooter_Waiver.pdf. Its SHA-256 is pinned in project/server/runtime.mjs and project/src/pages/ScooterWaiver.tsx. The mobile text is the verbatim output of `pdftotext -raw server/TKAC_Scooter_Waiver.pdf -` up to the blank Guest Name form fields. Never substitute a revised document without approval and version handling for existing signatures.
+The uploaded original lives in server/TKAC_Scooter_Waiver.pdf. Its SHA-256 is pinned in server/runtime.mjs and src/pages/ScooterWaiver.tsx. The mobile text is the verbatim output of `pdftotext -raw server/TKAC_Scooter_Waiver.pdf -` up to the blank Guest Name form fields. Never substitute a revised document without approval and version handling for existing signatures.
