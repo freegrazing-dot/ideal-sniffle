@@ -1,3 +1,4 @@
+import { supabaseCA } from './supabase-ca.mjs';
 import postgres from 'postgres';
 import { readFileSync } from 'node:fs';
 import { service, hash } from './scooter.mjs';
@@ -30,13 +31,7 @@ export function runtime() {
     new URL(site).origin !== site
   )
     throw Error();
-  const db = postgres(url, {
-    ssl: 'verify-full',
-    prepare: false,
-    max: 2,
-    idle_timeout: 5,
-    connect_timeout: 5,
-  });
+  const db = scooterDatabase(url);
   instance = service(
     db,
     {
@@ -63,4 +58,14 @@ export function runtime() {
     },
   );
   return instance;
+}
+
+export function scooterDatabase(url) {
+  return postgres(url, {
+    ssl: { ca: supabaseCA, rejectUnauthorized: true },
+    prepare: false,
+    max: 2,
+    idle_timeout: 5,
+    connect_timeout: 5,
+  });
 }
