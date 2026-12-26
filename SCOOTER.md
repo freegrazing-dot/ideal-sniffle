@@ -17,7 +17,7 @@ Run `npm run test:scooter:postgres` for disposable PostgreSQL 17 with dummy rese
 
 | Variable | Value |
 | --- | --- |
-| SCOOTER_DATABASE_URL | Restricted login connection string with verified TLS |
+| SCOOTER_DATABASE_URL | Restricted login URL with sslmode=verify-full. The functions bundle Supabase production roots in server/supabase-ca.mjs. Refresh from the pinned CLI source when Supabase rotates CAs. Never disable certificate or hostname verification. |
 | SCOOTER_SUPABASE_URL, SCOOTER_SUPABASE_KEY | Same project URL and publishable key as the site for Auth user verification |
 | SCOOTER_SITE | Canonical HTTPS origin with no trailing slash, including www if applicable |
 | SCOOTER_LINK_KEY | Stable random secret, at least 32 random bytes encoded as hex. Changing it invalidates outstanding links |

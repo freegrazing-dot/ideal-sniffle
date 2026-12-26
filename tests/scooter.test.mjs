@@ -1,3 +1,6 @@
+import { scooterDatabase } from '../server/runtime.mjs';
+import { X509Certificate } from 'node:crypto';
+import { createSecureContext } from 'node:tls';
 import { localPostgres } from './local-postgres.mjs';
 import { Webhook } from 'standardwebhooks';
 import webhook from '../netlify/functions/scooter-receipt.mjs';
@@ -238,5 +241,27 @@ test('public scooter waiver', async (t) => {
     await t.test('restore signed records and rehearse rollback', () =>
       pg.rehearse(),
     );
+  }
+});
+
+test('database TLS trusts Supabase roots and retains hostname checks', async () => {
+  for (const mode of ['verify-full', 'disable']) {
+    const db = scooterDatabase('postgres://test@localhost/db?sslmode=' + mode);
+    try {
+      const { ssl } = db.options;
+      assert.equal(ssl.rejectUnauthorized, true);
+      assert.equal(ssl.checkServerIdentity, undefined);
+      createSecureContext(ssl);
+      const roots = ssl.ca.match(/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/g);
+      assert.equal(roots.length, 2);
+      for (const pem of roots) {
+        const cert = new X509Certificate(pem);
+        assert.match(cert.subject, /O=Supabase Inc/);
+        assert.ok(cert.ca && cert.verify(cert.publicKey));
+        assert.ok(Date.parse(cert.validTo) > Date.now());
+      }
+    } finally {
+      await db.end();
+    }
   }
 });
