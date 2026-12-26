@@ -2,9 +2,10 @@
 
 ## Local validation now
 
-Use the repository root on Linux with a local Docker daemon, a local filesystem supporting Unix sockets, Node 20.17+ and npm. No Supabase project, API keys, linked CLI, database URL, real guests or email provider are needed. Do not import a production dump into these tests.
+Use the repository’s `project/` directory on Linux with a local Docker daemon, a local filesystem supporting Unix sockets, Node 20.17+ and npm. No Supabase project, API keys, linked CLI, database URL, real guests or email provider are needed. Do not import a production dump into these tests.
 
 ```sh
+cd project
 npm ci
 npm run test:scooter:postgres
 npm run test:scooter

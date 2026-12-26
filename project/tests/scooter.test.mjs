@@ -70,7 +70,7 @@ test('public scooter waiver', async (t) => {
       await pg.exec(
         'begin;' +
           readFileSync(
-            'supabase/migrations/20260401000000_scooter.sql',
+            '../supabase/migrations/20260401000000_scooter.sql',
             'utf8',
           ) +
           ' commit;',

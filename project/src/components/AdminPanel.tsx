@@ -1,3 +1,4 @@
+import ScooterAdmin from './ScooterAdmin';
 import { PropertyCalendarSync } from './PropertyCalendarSync';
 import MerchandiseAdmin from './MerchandiseAdmin';
 import { useState } from 'react';
@@ -11,6 +12,7 @@ import { SiteSettings } from './SiteSettings';
 import { TaxReport } from './TaxReport';
 
 type Tab =
+  | 'scooters'
   | 'properties'
   | 'activities'
   | 'bookings'
@@ -60,6 +62,7 @@ export default function AdminPanel() {
         <TabButton id="properties" label="Properties" />
         <TabButton id="activities" label="Activities" />
         <TabButton id="bookings" label="Bookings" />
+        <TabButton id="scooters" label="Scooters" />
         <TabButton id="calendar" label="Calendar" />
         <TabButton id="promo" label="Promo Codes" />
         <TabButton id="settings" label="Settings" />
@@ -72,6 +75,7 @@ export default function AdminPanel() {
         {activeTab === 'properties' && <PropertiesAdmin />}
         {activeTab === 'activities' && <ActivitiesAdmin />}
         {activeTab === 'bookings' && <RentalBookingsAdmin />}
+        {activeTab === 'scooters' && <ScooterAdmin />}
         {activeTab === 'calendar' && <AdminCalendarView />}
         {activeTab === 'promo' && <PromoCodesAdmin />}
         {activeTab === 'settings' && <SiteSettings />}
