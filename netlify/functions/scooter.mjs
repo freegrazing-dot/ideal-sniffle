@@ -20,6 +20,11 @@ async function adminId(request) {
   return user.id;
 }
 export default async function handler(request, context) {
+  return handle(request, context, runtime);
+}
+
+export async function handle(request, context, getApp) {
+  let stage = 'request';
   const headers = {
     'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff',
@@ -27,16 +32,20 @@ export default async function handler(request, context) {
   try {
     requireValid(
       request.method === 'POST' &&
-        request.headers.get('content-type') === 'application/json',
+        request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json',
     );
     const body = await request.text();
     requireValid(body.length < 5000);
     const input = JSON.parse(body);
-    const app = runtime();
+    stage = 'setup';
+    const app = getApp();
     if (['sign', 'confirm'].includes(input.action)) {
-      const result = await app.guest(input, context?.ip);
+      stage = input.action === 'confirm' ? 'confirm' : 'validation';
+      const result = await app.guest(input, context?.ip, (step) => { stage = step; });
+      stage = 'response';
       return Response.json(result, { headers });
     }
+    stage = 'admin';
     const result = await app.admin(input, await adminId(request));
     if (Buffer.isBuffer(result))
       return new Response(result, {
@@ -44,6 +53,11 @@ export default async function handler(request, context) {
       });
     return Response.json(result, { headers });
   } catch (error) {
+    // Never log the request, SQL, raw error, email, signature or link.
+    const code = error instanceof Invalid ? 'rejected'
+      : /^(?:[0-9][0-9A-Z]{4}|SELF_SIGNED_CERT_IN_CHAIN|ENOTFOUND|ECONNRESET|CONNECT_TIMEOUT|ETIMEDOUT|ECONNREFUSED)$/.test(error?.code ?? '')
+        ? error.code : 'unexpected';
+    console.error('scooter failure', stage, code);
     return new Response(null, {
       status: error instanceof Invalid ? 403 : 503,
       headers,

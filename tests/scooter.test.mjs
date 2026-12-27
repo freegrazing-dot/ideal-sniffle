@@ -1,3 +1,4 @@
+import { handle } from '../netlify/functions/scooter.mjs';
 import { scooterDatabase } from '../server/runtime.mjs';
 import { X509Certificate } from 'node:crypto';
 import { createSecureContext } from 'node:tls';
@@ -121,7 +122,13 @@ test('public scooter waiver', async (t) => {
   await t.test(
     'public signature without login or booking, retry safely',
     async () => {
-      const result = await app.guest(input, 'test');
+      const response = await handle(new Request('https://example.org/.netlify/functions/scooter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+        body: JSON.stringify(input),
+      }), { ip: '192.0.2.1' }, () => app);
+      assert.equal(response.status, 200);
+      const result = await response.json();
       assert.deepEqual(Object.keys(result), ['signed']);
       assert.ok(result.signed);
       await app.guest(input, 'test');
@@ -264,4 +271,20 @@ test('database TLS trusts Supabase roots and retains hostname checks', async () 
       await db.end();
     }
   }
+});
+
+test('signing diagnostics exclude private error details', async (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const response = await handle(new Request('https://example.org/', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(signature()),
+  }), { ip: '192.0.2.1' }, () => ({
+    guest: async (_, ip, mark) => {
+      mark('save');
+      throw Object.assign(new Error('private data'), { code: '42501' });
+    },
+  }));
+  assert.equal(response.status, 503);
+  assert.equal(await response.text(), '');
+  assert.deepEqual(log.mock.calls[0].arguments, ['scooter failure', 'save', '42501']);
 });
